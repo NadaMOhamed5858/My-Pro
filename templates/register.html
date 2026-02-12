@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container py-5">
+    <div class="card shadow p-5 mx-auto animate__animated animate__fadeInUp" style="max-width: 600px;">
+        <h3 class="text-center fw-bold text-primary mb-4">بيانات الطالب 📝</h3>
+        <form action="/register" method="POST">
+            <div class="mb-3"><label>الاسم</label><input type="text" name="name" class="form-control" required></div>
+            <div class="row">
+                <div class="col-6 mb-3">
+                    <label>المرحلة</label>
+                    <select name="stage" id="stageSelect" class="form-select" onchange="updateGrades()" required>
+                        <option value="">اختر...</option>
+                        <option value="الابتدائية">الابتدائية</option>
+                        <option value="الإعدادية">الإعدادية</option>
+                        <option value="الثانوية العامة">الثانوية العامة</option>
+                    </select>
+                </div>
+                <div class="col-6 mb-3">
+                    <label>السنة (الصف)</label>
+                    <select name="grade" id="gradeSelect" class="form-select" required>
+                        <option value="">اختر المرحلة أولاً</option>
+                    </select>
+                </div>
+            </div>
+            <button class="btn btn-primary w-100 rounded-pill py-2 fw-bold">التالي ⬅️</button>
+        </form>
+    </div>
+</div>
+
+<script>
+    function updateGrades() {
+        const stage = document.getElementById('stageSelect').value;
+        const gradeSelect = document.getElementById('gradeSelect');
+        gradeSelect.innerHTML = '';
+
+        let options = [];
+        if (stage === "الابتدائية") {
+            options = ["الصف الأول", "الصف الثاني", "الصف الثالث", "الصف الرابع", "الصف الخامس", "الصف السادس"];
+        } else if (stage === "الإعدادية" || stage === "الثانوية العامة") {
+            options = ["الصف الأول", "الصف الثاني", "الصف الثالث"];
+        }
+
+        options.forEach(opt => {
+            let el = document.createElement("option");
+            el.textContent = opt;
+            el.value = opt;
+            gradeSelect.appendChild(el);
+        });
+    }
+</script>
+{% endblock %}
