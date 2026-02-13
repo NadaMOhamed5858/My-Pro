@@ -10,25 +10,27 @@ from dotenv import load_dotenv
 
 load_dotenv()
 app = Flask(__name__)
-app.secret_key = os.getenv('SECRET_KEY', 'malak_2026_key')
+app.secret_key = os.getenv('SECRET_KEY', 'malak_smart_study_2026')
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
-# --- إعداد قاعدة البيانات وتوليد الأكواد ---
+# --- إعداد قاعدة البيانات ---
 def init_db():
     conn = sqlite3.connect('database.db')
     c = conn.cursor()
-    # إضافة عمود student_plan لتخزين الجدول النهائي
+    # إنشاء الجدول مع عمود student_plan لتخزين الجدول النهائي لكل كود
     c.execute('''CREATE TABLE IF NOT EXISTS codes 
                  (code TEXT PRIMARY KEY, 
                   is_used INTEGER DEFAULT 0, 
                   student_plan TEXT)''')
+    
     c.execute('SELECT COUNT(*) FROM codes')
     if c.fetchone()[0] == 0:
+        print("جاري توليد 10,000 كود... يرجى الانتظار.")
         all_codes = set()
         chars = string.ascii_uppercase + string.digits
         while len(all_codes) < 10000:
             all_codes.add(''.join(random.choice(chars) for _ in range(4)))
-        c.executemany('INSERT INTO codes (code, is_used) VALUES (?, 0)', [(code,) for code in all_codes])
+        c.executemany('INSERT INTO codes (code, is_used) VALUES (?, 0, NULL)', [(code,) for code in all_codes])
         with open('my_student_codes.txt', 'w') as f:
             for code in sorted(list(all_codes)): f.write(f"{code}\n")
     conn.commit()
@@ -37,6 +39,7 @@ def init_db():
 init_db()
 
 # --- المسارات ---
+
 @app.route('/', methods=['GET', 'POST'])
 def index():
     if request.method == 'POST':
@@ -50,11 +53,14 @@ def index():
             is_used, student_plan = res
             session['auth'] = True
             session['user_code'] = user_code
-            # لو الطالب مسجل وعنده جدول، دخله فوراً
+            
+            # لو الطالب مسجل وعنده جدول محفوظ، يدخل على الداشبورد فوراً
             if student_plan:
                 session['plan'] = student_plan
                 conn.close()
                 return redirect(url_for('dashboard'))
+            
+            # لو كود لسه جديد، يكمل التسجيل
             conn.close()
             return redirect(url_for('register'))
         
@@ -108,15 +114,29 @@ def analyze_results():
     routine = session.get('routine', {})
     days = {"Saturday":"السبت","Sunday":"الأحد","Monday":"الاثنين","Tuesday":"الثلاثاء","Wednesday":"الأربعاء","Thursday":"الخميس","Friday":"الجمعة"}
     today = days.get(datetime.now().strftime("%A"), "اليوم")
-    today_routine = routine.get(f'routine_{today}', 'لا يوجد التزامات')
+    today_routine = routine.get(f'routine_{today}', 'لا يوجد التزامات مسجلة')
 
-    prompt = f"أنت مساعد تعليمي. الطالب: {user.get('name')} في {user.get('grade')} {user.get('stage')}. درجته {score}/10. الروتين: {today_routine}. المطلوب جدول دراسي بنظام HTML Bootstrap مرتب."
+    # الـ Prompt المعدل عشان يطلع جدول دقيق بناءً على روتين الطالب الحقيقي
+    prompt = f"""
+    أنت خبير تنظيم وقت محترف. الطالب: {user.get('name')} في {user.get('grade')}.
+    بيانات الطالب الحقيقية:
+    - المواد الضعيفة (ركز عليها): {set(weakness)}.
+    - روتين يومه ومواعيده الثابتة: "{today_routine}".
+
+    المطلوب: صمم جدول يومي مخصص جداً لهذا الطالب بصيغة HTML Bootstrap table.
+    قواعد العمل:
+    1. ابدأ الجدول من ساعة الاستيقاظ حتى النوم.
+    2. التزم حرفياً بالمواعيد التي ذكرها الطالب في الروتين (مثل مدرسة أو دروس) وضعها في الجدول كما هي.
+    3. املأ الفراغات الباقية بـ (مذاكرة المواد الضعيفة، صلاة، غداء، راحة).
+    4. اجعل التوقيت بنظام (من الساعة كذا : إلى الساعة كذا).
+    5. الرد HTML فقط (الجدول وتنسيق جذاب) بدون أي مقدمات أو كلام خارج الجدول.
+    """
     
     try:
         completion = client.chat.completions.create(model="llama-3.3-70b-versatile", messages=[{"role": "user", "content": prompt}])
         final_plan = completion.choices[0].message.content.replace('```html', '').replace('```', '')
         
-        # حفظ الخطة في قاعدة البيانات
+        # حفظ الخطة في قاعدة البيانات وربطها بالكود عشان لما يدخل تاني يلاقيها
         user_code = session.get('user_code')
         conn = sqlite3.connect('database.db')
         c = conn.cursor()
@@ -126,7 +146,7 @@ def analyze_results():
         
         session['plan'] = final_plan
         return redirect(url_for('dashboard'))
-    except: return "Error"
+    except: return "حدث خطأ في تحليل البيانات"
 
 @app.route('/dashboard')
 def dashboard():
@@ -138,6 +158,7 @@ def ask_bot():
     msg = request.json.get('message', '')
     completion = client.chat.completions.create(model="llama-3.3-70b-versatile", messages=[{"role": "user", "content": msg}])
     return jsonify({'reply': completion.choices[0].message.content})
+
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000)
